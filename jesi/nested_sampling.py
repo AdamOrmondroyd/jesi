@@ -53,12 +53,29 @@ def nested_sampling(log_likelihood, log_prior, prior_samples,
     return final
 
 
-def save(final, filename, labels, flatten=None):
+def flatten(particles):
+    """Split vector parameters a and w into scalar columns."""
+    data_dict = {}
+    for key, values in particles.items():
+        if key == 'a':
+            # a1, a2, a3, ... (skip a0 since it's fixed at 1)
+            for i in range(values.shape[1]):
+                data_dict[f'{key}{i+1}'] = values[:, i]
+        elif key == 'w':
+            # w0, w1, w2, w3, ... wn-1
+            for i in range(values.shape[1]):
+                data_dict[
+                    f'{key}{i if i < values.shape[1]-1 else "n-1"}'
+                ] = values[:, i]
+        else:
+            # scalar parameters
+            data_dict[key] = values
+    return data_dict
+
+
+def save(final, filename, labels):
     """Save function - unchanged from original."""
-    if flatten is not None:
-        particles = flatten(final.particles.position)
-    else:
-        particles = final.particles.position
+    particles = flatten(final.particles.position)
 
     labels_map = {label[0]: f'${label[1]}$' for label in labels}
 
@@ -93,7 +110,6 @@ def sampler(logl, requirements, nlive, filename, rng_key, **kwargs):
     # Build prior dictionary
     prior_dict = {}
     labels = []
-    flatten = None
 
     # models pop their kwargs; whatever is left goes to the sampler
     if requirements & {'a', 'w'}:
@@ -167,25 +183,6 @@ def sampler(logl, requirements, nlive, filename, rng_key, **kwargs):
     elif flexknot:
         prior_samples = sort_samples(prior_samples)
 
-        def flatten(particles):
-            data_dict = {}
-            for key, values in particles.items():
-                if key in ['a', 'w']:  # vector parameters
-                    if key == 'a':
-                        # a1, a2, a3, ... (skip a0 since it's fixed at 1)
-                        for i in range(values.shape[1]):
-                            data_dict[f'{key}{i+1}'] = values[:, i]
-                    else:  # w
-                        # w0, w1, w2, w3, ... wn-1
-                        for i in range(values.shape[1]):
-                            data_dict[
-                                f'{key}{i if i < values.shape[1]-1 else "n-1"}'
-                            ] = values[:, i]
-                else:
-                    # scalar parameters
-                    data_dict[key] = values
-            return data_dict
-
     if jax.config.jax_enable_x64:
         prior_samples = jax.tree.map(lambda x: jnp.asarray(x, dtype=jnp.float64), prior_samples)
 
@@ -196,4 +193,4 @@ def sampler(logl, requirements, nlive, filename, rng_key, **kwargs):
         **kwargs,
     )
 
-    return save(final, filename, labels, flatten=flatten)
+    return save(final, filename, labels)
