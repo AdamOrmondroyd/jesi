@@ -20,17 +20,19 @@ PARAMETER_REGISTRY = {
 
 
 def nested_sampling(log_likelihood, log_prior, prior_samples,
-                    nlive, labels, rng_key, **nss_kwargs):
+                    nlive, labels, rng_key, **kwargs):
     """Core nested sampling function - unchanged from original."""
-    n_delete = nlive // 2
     dead = []
+    kwargs = {
+        'num_delete': nlive // 2,
+        'num_inner_steps': 3*len(labels),
+        **kwargs,
+    }
 
     ns = blackjax.nss(
         logprior_fn=log_prior,
         loglikelihood_fn=log_likelihood,
-        num_delete=n_delete,
-        num_inner_steps=3*len(labels),
-        **nss_kwargs,
+        **kwargs,
     )
 
     def integrate(ns, rng_key):
@@ -91,16 +93,17 @@ def sampler(logl, requirements, nlive, filename, rng_key, **kwargs):
     # Build prior dictionary
     prior_dict = {}
     labels = []
-    ns_kwargs = {}
-    save_kwargs = {}
+    flatten = None
+
+    # models pop their kwargs; whatever is left goes to the sampler
+    if requirements & {'a', 'w'}:
+        n = kwargs.pop('n')
 
     for param in requirements:
         if param == 'a':
-            n = kwargs['n']
             prior_dict[param] = tfd.Uniform(jnp.zeros(n-2), jnp.ones(n-2))
             labels += [(f'a{i}', f'a_{{{i}}}') for i in range(1, n-1)]
         elif param == 'w':
-            n = kwargs['n']
             prior_dict[param] = tfd.Uniform(jnp.full(n, -3.0), jnp.full(n, 1.0))
             labels += [(f'w{i}', f'w_{{{i}}}') for i in range(n-1)]
             if n >= 2:
@@ -182,7 +185,6 @@ def sampler(logl, requirements, nlive, filename, rng_key, **kwargs):
                     # scalar parameters
                     data_dict[key] = values
             return data_dict
-        save_kwargs['flatten'] = flatten
 
     if jax.config.jax_enable_x64:
         prior_samples = jax.tree.map(lambda x: jnp.asarray(x, dtype=jnp.float64), prior_samples)
@@ -191,7 +193,7 @@ def sampler(logl, requirements, nlive, filename, rng_key, **kwargs):
     final = nested_sampling(
         logl, log_prior,
         prior_samples, nlive, labels, rng_key,
-        **ns_kwargs,
+        **kwargs,
     )
 
-    return save(final, filename, labels, **save_kwargs)
+    return save(final, filename, labels, flatten=flatten)
